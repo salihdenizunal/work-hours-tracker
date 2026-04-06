@@ -1,0 +1,194 @@
+:root {
+  --ink: #1c1f2a;
+  --paper: #f7f4ef;
+  --accent: #005f73;
+  --accent-soft: #94d2bd;
+  --danger: #9b2226;
+  --card: rgba(255, 255, 255, 0.78);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-sora), "Segoe UI", sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 10% 10%, #e9d8a6 0, transparent 30%),
+    radial-gradient(circle at 85% 20%, #94d2bd 0, transparent 35%),
+    linear-gradient(160deg, #fefae0 0%, #faf9f6 50%, #eeefef 100%);
+}
+
+main {
+  padding: 24px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+h1,
+h2,
+h3 {
+  margin-top: 0;
+}
+
+form,
+.card {
+  background: var(--card);
+  backdrop-filter: blur(6px);
+  border-radius: 16px;
+  padding: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.07);
+}
+
+label {
+  display: block;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+input,
+select,
+button {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  padding: 10px;
+  font: inherit;
+  margin-top: 6px;
+}
+
+button {
+  background: var(--accent);
+  color: white;
+  border: none;
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--accent);
+}
+
+.page-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mode-toggle-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+.mode-toggle-button {
+  width: 100%;
+  margin-top: 0;
+  background: #74aab4;
+  opacity: 0.65;
+  transform: none;
+}
+
+.mode-toggle-button-active {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.mode-toggle-button:hover {
+  opacity: 0.8;
+}
+
+.records-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.records-list li {
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.record-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.record-item-row p {
+  margin: 0;
+}
+
+.record-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.icon-action-button {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  margin-top: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 8px;
+}
+
+.icon-action-button-danger {
+  background: var(--danger);
+}
+
+.record-edit-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  main {
+    padding: 14px;
+  }
+
+  .grid-two {
+    grid-template-columns: 1fr;
+  }
+}

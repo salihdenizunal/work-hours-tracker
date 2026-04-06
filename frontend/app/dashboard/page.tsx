@@ -1,0 +1,640 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import DailySummary from "@/components/DailySummary";
+import ExitSuggestion from "@/components/ExitSuggestion";
+import MonthlySummary from "@/components/MonthlySummary";
+import RecordForm from "@/components/RecordForm";
+import { AuthProvider } from "@/components/AuthProvider";
+import {
+  createAnnualLeave,
+  addRecord,
+  createMedicalReport,
+  createPersonalLeave,
+  deleteRecord,
+  deleteAnnualLeave,
+  deleteMedicalReport,
+  deletePersonalLeave,
+  getAnnualLeaves,
+  getDailySummary,
+  getExitSuggestion,
+  getMedicalReports,
+  getMonthlySummary,
+  getPersonalLeaves,
+  getRecords,
+  updatePersonalLeave,
+  updateRecord,
+} from "@/lib/api";
+import { clearToken } from "@/lib/auth";
+import { formatDate, formatDateTime, formatTimeRange } from "@/lib/dateFormatter";
+import type {
+  DailySummary as DailySummaryType,
+  ExitSuggestion as ExitSuggestionType,
+  AnnualLeave,
+  MedicalReport,
+  MonthlySummary as MonthlySummaryType,
+  PersonalLeave,
+  RecordItem,
+  RecordType,
+} from "@/types";
+
+function toDateKey(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function localClockTimeKey(d: Date): string {
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
+
+function isValidDateKey(value: string): boolean {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return false;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+
+  return (
+    parsed.getUTCFullYear() === year
+    && parsed.getUTCMonth() === month - 1
+    && parsed.getUTCDate() === day
+  );
+}
+
+function isSundayDateKey(value: string): boolean {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return false;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+
+  return parsed.getUTCDay() === 0;
+}
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const today = useMemo(() => new Date(), []);
+  const loadRequestIdRef = useRef(0);
+  const [date, setDate] = useState<string>(toDateKey(today));
+  const [records, setRecords] = useState<RecordItem[]>([]);
+  const [dailySummary, setDailySummary] = useState<DailySummaryType | null>(null);
+  const [monthlySummary, setMonthlySummary] = useState<MonthlySummaryType | null>(null);
+  const [suggestion, setSuggestion] = useState<ExitSuggestionType | null>(null);
+  const [medicalReports, setMedicalReports] = useState<MedicalReport[]>([]);
+  const [annualLeaves, setAnnualLeaves] = useState<AnnualLeave[]>([]);
+  const [personalLeaves, setPersonalLeaves] = useState<PersonalLeave[]>([]);
+  const [error, setError] = useState("");
+  const [editingRecordId, setEditingRecordId] = useState<number | null>(null);
+  const [editTime, setEditTime] = useState("");
+  const [editType, setEditType] = useState<RecordType>("entry");
+  const [editingPersonalLeaveId, setEditingPersonalLeaveId] = useState<number | null>(null);
+  const [editPersonalLeaveStart, setEditPersonalLeaveStart] = useState("09:00");
+  const [editPersonalLeaveEnd, setEditPersonalLeaveEnd] = useState("11:00");
+
+  const isDateValid = isValidDateKey(date);
+  const isSunday = isDateValid && isSundayDateKey(date);
+  const monthKey = date.slice(0, 7);
+  const isMedicalReportDay = medicalReports.some((report) => report.day === date);
+  const isAnnualLeaveDay = annualLeaves.some((leave) => leave.day === date);
+  const isPersonalLeaveDay = personalLeaves.some((leave) => leave.day === date);
+  const isBlockedLeaveDay = isMedicalReportDay || isAnnualLeaveDay;
+  const hasRecordsOnSelectedDay = records.length > 0;
+  const canAddRecord = isDateValid && !isBlockedLeaveDay && !isSunday;
+  const canAddMedicalReport = isDateValid && !isSunday && !hasRecordsOnSelectedDay && !isAnnualLeaveDay && !isMedicalReportDay && !isPersonalLeaveDay;
+  const canAddAnnualLeave = isDateValid && !isSunday && !hasRecordsOnSelectedDay && !isMedicalReportDay && !isAnnualLeaveDay && !isPersonalLeaveDay;
+  const canAddPersonalLeave = isDateValid && !isSunday && !isBlockedLeaveDay;
+  const selectedDayMedicalReports = medicalReports.filter((report) => report.day === date);
+  const selectedDayAnnualLeaves = annualLeaves.filter((leave) => leave.day === date);
+  const selectedDayPersonalLeaves = personalLeaves.filter((leave) => leave.day === date);
+
+  function ensureValidDate(): boolean {
+    if (!isValidDateKey(date)) {
+      setError("Please enter a valid date in YYYY-MM-DD format.");
+      return false;
+    }
+    return true;
+  }
+
+  const loadData = useCallback(async () => {
+    if (!isDateValid) {
+      setError("Please enter a valid date in YYYY-MM-DD format.");
+      return;
+    }
+
+    const requestId = ++loadRequestIdRef.current;
+    setError("");
+    try {
+      const clockTime = localClockTimeKey(new Date());
+      const [recordsRes, dailyRes, monthlyRes, suggestionRes, medicalRes, annualRes, personalRes] = await Promise.all([
+        getRecords(date),
+        getDailySummary(date, clockTime),
+        getMonthlySummary(monthKey, date, clockTime),
+        getExitSuggestion(date, clockTime),
+        getMedicalReports(monthKey),
+        getAnnualLeaves(monthKey),
+        getPersonalLeaves(monthKey),
+      ]);
+
+      if (loadRequestIdRef.current !== requestId) {
+        return;
+      }
+
+      setRecords(recordsRes);
+      setDailySummary(dailyRes);
+      setMonthlySummary(monthlyRes);
+      setSuggestion(suggestionRes);
+      setMedicalReports(medicalRes);
+      setAnnualLeaves(annualRes);
+      setPersonalLeaves(personalRes);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to load dashboard data";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }, [date, isDateValid, monthKey, router]);
+
+  useEffect(() => {
+    if (!isDateValid) {
+      setRecords([]);
+      setDailySummary(null);
+      setMonthlySummary(null);
+      setSuggestion(null);
+      setMedicalReports([]);
+      setAnnualLeaves([]);
+      setPersonalLeaves([]);
+      cancelEditRecord();
+      cancelEditPersonalLeave();
+    }
+  }, [isDateValid]);
+
+  useEffect(() => {
+    cancelEditRecord();
+    cancelEditPersonalLeave();
+    void loadData();
+  }, [date, loadData]);
+
+  async function handleAddRecord(datetime: string, type: RecordType): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    try {
+      const createdRecord = await addRecord(datetime, type);
+      setRecords((current) => {
+        const filtered = current.filter((record) => record.id !== createdRecord.id);
+        const next = [...filtered, createdRecord];
+        return next.sort((left, right) => new Date(left.datetime).getTime() - new Date(right.datetime).getTime());
+      });
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to save record";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleAddMedicalReport(): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await createMedicalReport(date);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to add medical report";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleRemoveMedicalReport(): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await deleteMedicalReport(date);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to remove medical report";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleDeleteMedicalReport(day: string): Promise<void> {
+    await deleteMedicalReport(day);
+    void loadData();
+  }
+
+  function handleLogout(): void {
+    clearToken();
+    router.push("/login");
+  }
+
+  async function handleAddAnnualLeave(): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await createAnnualLeave(date);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to add annual leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleRemoveAnnualLeave(): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await deleteAnnualLeave(date);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to remove annual leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleDeleteAnnualLeave(day: string): Promise<void> {
+    await deleteAnnualLeave(day);
+    void loadData();
+  }
+
+  async function handleAddPersonalLeave(startTime: string, endTime: string): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await createPersonalLeave(date, startTime, endTime);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to add personal leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleDeletePersonalLeave(leaveId: number): Promise<void> {
+    setError("");
+    try {
+      await deletePersonalLeave(leaveId);
+      if (editingPersonalLeaveId === leaveId) {
+        cancelEditPersonalLeave();
+      }
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to delete personal leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  function startEditRecord(record: RecordItem): void {
+    const dt = new Date(record.datetime);
+    const hh = String(dt.getHours()).padStart(2, "0");
+    const mm = String(dt.getMinutes()).padStart(2, "0");
+    setEditingRecordId(record.id);
+    setEditTime(`${hh}:${mm}`);
+    setEditType(record.type);
+  }
+
+  function cancelEditRecord(): void {
+    setEditingRecordId(null);
+    setEditTime("");
+    setEditType("entry");
+  }
+
+  function startEditPersonalLeave(leave: PersonalLeave): void {
+    setEditingPersonalLeaveId(leave.id);
+    setEditPersonalLeaveStart(leave.start_time.slice(0, 5));
+    setEditPersonalLeaveEnd(leave.end_time.slice(0, 5));
+  }
+
+  function cancelEditPersonalLeave(): void {
+    setEditingPersonalLeaveId(null);
+    setEditPersonalLeaveStart("09:00");
+    setEditPersonalLeaveEnd("11:00");
+  }
+
+  async function handleUpdatePersonalLeave(leaveId: number): Promise<void> {
+    if (!editPersonalLeaveStart || !editPersonalLeaveEnd || editPersonalLeaveEnd <= editPersonalLeaveStart) {
+      setError("Please set a valid personal leave interval.");
+      return;
+    }
+
+    setError("");
+    try {
+      await updatePersonalLeave(leaveId, editPersonalLeaveStart, editPersonalLeaveEnd);
+      cancelEditPersonalLeave();
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to update personal leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleUpdateRecord(recordId: number): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+    if (!editTime) {
+      setError("Please select a valid time to update the record.");
+      return;
+    }
+
+    setError("");
+    try {
+      const localDatetime = `${date}T${editTime}:00`;
+      await updateRecord(recordId, localDatetime, editType);
+      cancelEditRecord();
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to update record";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleDeleteRecord(recordId: number): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await deleteRecord(recordId);
+      if (editingRecordId === recordId) {
+        cancelEditRecord();
+      }
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to delete record";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  return (
+    <AuthProvider requireAuth={true}>
+      <main className="page-grid">
+      <section className="card">
+        <label>
+          Date
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => {
+              setDate(e.target.value);
+              if (error) {
+                setError("");
+              }
+            }}
+          />
+        </label>
+        <button onClick={handleLogout}>Logout</button>
+        {error && <p className="error">{error}</p>}
+      </section>
+
+      <RecordForm
+        selectedDate={date}
+        isDateValid={isDateValid}
+        canAddRecord={canAddRecord}
+        canAddMedicalReport={canAddMedicalReport}
+        canAddAnnualLeave={canAddAnnualLeave}
+        canAddPersonalLeave={canAddPersonalLeave}
+        isMedicalReportDay={isMedicalReportDay}
+        isAnnualLeaveDay={isAnnualLeaveDay}
+        isPersonalLeaveDay={isPersonalLeaveDay}
+        hasRecordsOnSelectedDay={hasRecordsOnSelectedDay}
+        isBlockedLeaveDay={isBlockedLeaveDay}
+        isSunday={isSunday}
+        onSubmit={handleAddRecord}
+        onAddMedicalReport={handleAddMedicalReport}
+        onAddAnnualLeave={handleAddAnnualLeave}
+        onAddPersonalLeave={handleAddPersonalLeave}
+      />
+
+      <section className="card">
+        <h3>Today Records</h3>
+        <ul className="records-list">
+          {records.map((item) => (
+            <li key={item.id}>
+              {editingRecordId === item.id ? (
+                <div className="record-edit-grid">
+                  <label>
+                    Time
+                    <input type="time" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
+                  </label>
+                  <label>
+                    Type
+                    <select value={editType} onChange={(e) => setEditType(e.target.value as RecordType)}>
+                      <option value="entry">Entry</option>
+                      <option value="exit">Exit</option>
+                    </select>
+                  </label>
+                  <div className="record-actions">
+                    <button onClick={() => void handleUpdateRecord(item.id)} disabled={!isDateValid}>Save</button>
+                    <button onClick={cancelEditRecord}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="record-item-row">
+                  <p>
+                    <strong>{item.type.toUpperCase()}</strong> - {formatDateTime(item.datetime)}
+                  </p>
+                  <div className="record-actions">
+                    <button
+                      className="icon-action-button"
+                      onClick={() => startEditRecord(item)}
+                      aria-label="Edit record"
+                      title="Edit record"
+                    >
+                      <span aria-hidden="true">✎</span>
+                    </button>
+                    <button
+                      className="icon-action-button icon-action-button-danger"
+                      onClick={() => void handleDeleteRecord(item.id)}
+                      aria-label="Delete record"
+                      title="Delete record"
+                    >
+                      <span aria-hidden="true">✕</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+          {selectedDayMedicalReports.map((report) => (
+            <li key={`medical-${report.id}`}>
+              <div className="record-item-row">
+                <p>
+                  <strong>MEDICAL REPORT</strong> - {formatDate(report.day)}
+                </p>
+                <div className="record-actions">
+                  <button
+                    className="icon-action-button icon-action-button-danger"
+                    onClick={() => void handleDeleteMedicalReport(report.day)}
+                    aria-label="Delete medical report"
+                    title="Delete medical report"
+                  >
+                    <span aria-hidden="true">✕</span>
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+          {selectedDayAnnualLeaves.map((leave) => (
+            <li key={`annual-${leave.id}`}>
+              <div className="record-item-row">
+                <p>
+                  <strong>ANNUAL LEAVE</strong> - {formatDate(leave.day)}
+                </p>
+                <div className="record-actions">
+                  <button
+                    className="icon-action-button icon-action-button-danger"
+                    onClick={() => void handleDeleteAnnualLeave(leave.day)}
+                    aria-label="Delete annual leave"
+                    title="Delete annual leave"
+                  >
+                    <span aria-hidden="true">✕</span>
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+          {selectedDayPersonalLeaves.map((leave) => (
+            <li key={`personal-${leave.id}`}>
+              {editingPersonalLeaveId === leave.id ? (
+                <div className="record-edit-grid">
+                  <div className="grid-two">
+                    <label>
+                      Start Time
+                      <input
+                        type="time"
+                        value={editPersonalLeaveStart}
+                        onChange={(e) => setEditPersonalLeaveStart(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      End Time
+                      <input
+                        type="time"
+                        value={editPersonalLeaveEnd}
+                        onChange={(e) => setEditPersonalLeaveEnd(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className="record-actions">
+                    <button
+                      onClick={() => void handleUpdatePersonalLeave(leave.id)}
+                      disabled={!editPersonalLeaveStart || !editPersonalLeaveEnd || editPersonalLeaveEnd <= editPersonalLeaveStart}
+                    >
+                      Save
+                    </button>
+                    <button onClick={cancelEditPersonalLeave}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="record-item-row">
+                  <p>
+                    <strong>PERSONAL LEAVE</strong> - {formatDate(leave.day)} {formatTimeRange(leave.start_time, leave.end_time)}
+                  </p>
+                  <div className="record-actions">
+                    <button
+                      className="icon-action-button"
+                      onClick={() => startEditPersonalLeave(leave)}
+                      aria-label="Edit personal leave"
+                      title="Edit personal leave"
+                    >
+                      <span aria-hidden="true">✎</span>
+                    </button>
+                    <button
+                      className="icon-action-button icon-action-button-danger"
+                      onClick={() => void handleDeletePersonalLeave(leave.id)}
+                      aria-label="Delete personal leave"
+                      title="Delete personal leave"
+                    >
+                      <span aria-hidden="true">✕</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <DailySummary summary={dailySummary} />
+      <MonthlySummary summary={monthlySummary} />
+      <ExitSuggestion suggestion={suggestion} />
+    </main>
+    </AuthProvider>
+  );
+}
