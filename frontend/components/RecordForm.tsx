@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { RecordType } from "@/types";
 
 type FormMode = "record" | "personalLeave" | "medicalReport" | "annualLeave";
+const POLICY_CHANGE_DATE = "2026-04-13";
+const MAX_PERSONAL_LEAVE_MINUTES_PER_REQUEST = 4 * 60;
 
 interface RecordFormProps {
   selectedDate: string;
@@ -41,6 +43,21 @@ function formatSelectedDate(dateValue: string): string {
   return `${day}/${month}/${year}`;
 }
 
+function parseTimeToMinutes(value: string): number | null {
+  const match = value.match(/^(\d{2}):(\d{2})$/);
+  if (!match) {
+    return null;
+  }
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+    return null;
+  }
+
+  return (hours * 60) + minutes;
+}
+
 export default function RecordForm({
   selectedDate,
   isDateValid,
@@ -65,6 +82,13 @@ export default function RecordForm({
   const [submitting, setSubmitting] = useState(false);
   const [leaveStart, setLeaveStart] = useState("09:00");
   const [leaveEnd, setLeaveEnd] = useState("11:00");
+  const policyInEffect = selectedDate >= POLICY_CHANGE_DATE;
+  const leaveStartMinutes = parseTimeToMinutes(leaveStart);
+  const leaveEndMinutes = parseTimeToMinutes(leaveEnd);
+  const leaveDurationMinutes =
+    leaveStartMinutes !== null && leaveEndMinutes !== null ? leaveEndMinutes - leaveStartMinutes : null;
+  const exceedsHalfDayLimit =
+    policyInEffect && leaveDurationMinutes !== null && leaveDurationMinutes > MAX_PERSONAL_LEAVE_MINUTES_PER_REQUEST;
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -73,7 +97,7 @@ export default function RecordForm({
     }
 
     if (mode === "record" && (!timeValue || !canAddRecord)) return;
-    if (mode === "personalLeave" && (!canAddPersonalLeave || !leaveStart || !leaveEnd || leaveEnd <= leaveStart)) return;
+    if (mode === "personalLeave" && (!canAddPersonalLeave || !leaveStart || !leaveEnd || leaveEnd <= leaveStart || exceedsHalfDayLimit)) return;
     if (mode === "medicalReport" && !canAddMedicalReport) return;
     if (mode === "annualLeave" && !canAddAnnualLeave) return;
 
@@ -201,6 +225,12 @@ export default function RecordForm({
           {leaveStart && leaveEnd && leaveEnd <= leaveStart && (
             <p className="error">End time must be later than start time.</p>
           )}
+          {exceedsHalfDayLimit && (
+            <p className="error">From 13.04.2026, personal leave is limited to a maximum of 4 hours per request.</p>
+          )}
+          {policyInEffect && (
+            <p>Yearly personal leave allowance is 27 hours from 13.04.2026.</p>
+          )}
         </>
       )}
 
@@ -250,7 +280,7 @@ export default function RecordForm({
           || (mode === "record"
             ? !canAddRecord || !timeValue
             : mode === "personalLeave"
-              ? !canAddPersonalLeave || !leaveStart || !leaveEnd || leaveEnd <= leaveStart
+              ? !canAddPersonalLeave || !leaveStart || !leaveEnd || leaveEnd <= leaveStart || exceedsHalfDayLimit
               : mode === "medicalReport"
                 ? !canAddMedicalReport
                 : !canAddAnnualLeave)

@@ -6,9 +6,9 @@ from datetime import date, datetime
 from ..models import Record
 from .time_utils import (
     DAY_END,
-    MAX_DAILY_HOURS,
-    WEEKDAY_REQUIRED_HOURS,
+    expected_hours_for_day as expected_hours_for_day_by_policy,
     effective_interval_seconds,
+    max_paid_hours_for_day,
     is_sunday,
     is_weekday,
     paid_end_from_start,
@@ -84,13 +84,11 @@ def worked_seconds_for_day(
     for start, end in intervals:
         total += effective_interval_seconds(start, end, deduct_lunch=deduct_lunch)
 
-    return min(total, MAX_DAILY_HOURS * 3600)
+    return min(total, max_paid_hours_for_day(day) * 3600)
 
 
 def expected_hours_for_day(day: date) -> float:
-    if is_weekday(day):
-        return WEEKDAY_REQUIRED_HOURS
-    return 0.0
+    return expected_hours_for_day_by_policy(day)
 
 
 def daily_summary(
@@ -136,6 +134,7 @@ def monthly_summary(
     leave_intervals_by_day = leave_intervals_by_day or {}
 
     total_worked_hours = 0.0
+    expected_hours = 0.0
     working_days = 0
 
     for day_num in range(1, last_day + 1):
@@ -144,13 +143,13 @@ def monthly_summary(
             continue
         if is_weekday(current_day):
             working_days += 1
+        expected_hours += expected_hours_for_day(current_day)
         day_open_until = open_until if open_until and open_until.date() == current_day else None
         day_leave_intervals = leave_intervals_by_day.get(current_day, [])
         total_worked_hours += (
             worked_seconds_for_day(records, current_day, open_until=day_open_until, leave_intervals=day_leave_intervals) / 3600
         )
 
-    expected_hours = working_days * WEEKDAY_REQUIRED_HOURS
     balance_hours = total_worked_hours - expected_hours
 
     return {
@@ -161,8 +160,8 @@ def monthly_summary(
     }
 
 
-def _max_possible_paid_seconds_today(worked_seconds_so_far: float) -> float:
-    return max((MAX_DAILY_HOURS * 3600) - worked_seconds_so_far, 0.0)
+def _max_possible_paid_seconds_today(day: date, worked_seconds_so_far: float) -> float:
+    return max((max_paid_hours_for_day(day) * 3600) - worked_seconds_so_far, 0.0)
 
 
 def suggest_exit(
@@ -210,7 +209,7 @@ def suggest_exit(
         current_point = simulated_now_on_day
 
     deduct_lunch = is_weekday(day)
-    max_extra_seconds = _max_possible_paid_seconds_today(worked_seconds)
+    max_extra_seconds = _max_possible_paid_seconds_today(day, worked_seconds)
 
     need_today = max(expected_day_seconds - worked_seconds, 0.0)
     need_month = max(deficit_seconds, 0.0)

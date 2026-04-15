@@ -200,14 +200,19 @@ docker compose down -v
 ## Business Rules Implemented
 
 - Working window clamped to 07:00-21:00
-- Max 11 paid hours per day
+- Policy change effective date: 13.04.2026
 - Weekdays:
-  - Required 8.5h
+  - Before 13.04.2026: required 8.5h
+  - From 13.04.2026: required 8.0h
   - Lunch (12:00-13:00) deducted if overlapped
 - Saturdays:
   - No required hours
   - No lunch deduction
   - All work contributes to overtime
+  - From 13.04.2026: max 8 paid hours
+- Max paid hours (non-Sunday):
+  - Weekdays: 11h
+  - Saturday: 8h from 13.04.2026
 - Sundays ignored (0 worked, 0 expected)
 - All record types are blocked on Sundays (entry/exit, medical report, annual leave, personal leave)
 - Medical report (full-day exemption):
@@ -221,11 +226,13 @@ docker compose down -v
   - Overlapping personal leave intervals are rejected
   - Personal leave cannot be added on full-day leave dates (medical report / annual leave)
   - Full-day leave cannot be added on dates that already have personal leave intervals
+  - From 13.04.2026: max 4h per request (half-day limit)
+  - From 13.04.2026: yearly total limited to 27h
 
 ## Monthly Calculation
 
 - working_days = number of weekdays in month
-- expected = working_days * 8.5
+- expected = sum(expected hours per weekday, policy-aware by date)
 - balance = total_worked - expected
 
 ## Deployment Plan

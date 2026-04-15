@@ -39,6 +39,9 @@ import type {
   RecordType,
 } from "@/types";
 
+const POLICY_CHANGE_DATE = "2026-04-13";
+const MAX_PERSONAL_LEAVE_MINUTES_PER_REQUEST = 4 * 60;
+
 function toDateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -88,6 +91,21 @@ function isSundayDateKey(value: string): boolean {
   }
 
   return parsed.getUTCDay() === 0;
+}
+
+function parseTimeToMinutes(value: string): number | null {
+  const match = value.match(/^(\d{2}):(\d{2})$/);
+  if (!match) {
+    return null;
+  }
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+    return null;
+  }
+
+  return (hours * 60) + minutes;
 }
 
 export default function DashboardPage() {
@@ -377,6 +395,16 @@ export default function DashboardPage() {
     if (!editPersonalLeaveStart || !editPersonalLeaveEnd || editPersonalLeaveEnd <= editPersonalLeaveStart) {
       setError("Please set a valid personal leave interval.");
       return;
+    }
+
+    const leave = personalLeaves.find((item) => item.id === leaveId);
+    if (leave && leave.day >= POLICY_CHANGE_DATE) {
+      const startMinutes = parseTimeToMinutes(editPersonalLeaveStart);
+      const endMinutes = parseTimeToMinutes(editPersonalLeaveEnd);
+      if (startMinutes === null || endMinutes === null || (endMinutes - startMinutes) > MAX_PERSONAL_LEAVE_MINUTES_PER_REQUEST) {
+        setError("From 13.04.2026, personal leave is limited to a maximum of 4 hours per request.");
+        return;
+      }
     }
 
     setError("");

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
+POLICY_CHANGE_DATE = date(2026, 4, 13)
 DAY_START = time(hour=7, minute=0)
 DAY_END = time(hour=21, minute=0)
 LUNCH_START = time(hour=12, minute=0)
 LUNCH_END = time(hour=13, minute=0)
-MAX_DAILY_HOURS = 11.0
-WEEKDAY_REQUIRED_HOURS = 8.5
+MAX_DAILY_HOURS_WEEKDAY = 11.0
+MAX_DAILY_HOURS_SATURDAY = 8.0
+WEEKDAY_REQUIRED_HOURS_LEGACY = 8.5
+WEEKDAY_REQUIRED_HOURS_NEW = 8.0
 
 
 def clamp_datetime(dt: datetime) -> datetime:
@@ -30,6 +33,26 @@ def is_saturday(day: date) -> bool:
 
 def is_sunday(day: date) -> bool:
     return day.weekday() == 6
+
+
+def is_new_policy_day(day: date) -> bool:
+    return day >= POLICY_CHANGE_DATE
+
+
+def expected_hours_for_day(day: date) -> float:
+    if not is_weekday(day):
+        return 0.0
+    if is_new_policy_day(day):
+        return WEEKDAY_REQUIRED_HOURS_NEW
+    return WEEKDAY_REQUIRED_HOURS_LEGACY
+
+
+def max_paid_hours_for_day(day: date) -> float:
+    if is_sunday(day):
+        return 0.0
+    if is_saturday(day) and is_new_policy_day(day):
+        return MAX_DAILY_HOURS_SATURDAY
+    return MAX_DAILY_HOURS_WEEKDAY
 
 
 def overlap_seconds(start_a: datetime, end_a: datetime, start_b: datetime, end_b: datetime) -> float:
