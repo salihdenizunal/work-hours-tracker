@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { RecordType } from "@/types";
 
-type FormMode = "record" | "personalLeave" | "medicalReport" | "annualLeave";
+type FormMode = "record" | "personalLeave" | "hourlyMedicalLeave" | "medicalReport" | "annualLeave";
 const POLICY_CHANGE_DATE = "2026-04-13";
 const MAX_PERSONAL_LEAVE_MINUTES_PER_REQUEST = 4 * 60;
 
@@ -14,9 +14,11 @@ interface RecordFormProps {
   canAddMedicalReport: boolean;
   canAddAnnualLeave: boolean;
   canAddPersonalLeave: boolean;
+  canAddHourlyMedicalLeave: boolean;
   isMedicalReportDay: boolean;
   isAnnualLeaveDay: boolean;
   isPersonalLeaveDay: boolean;
+  isHourlyMedicalLeaveDay: boolean;
   hasRecordsOnSelectedDay: boolean;
   isBlockedLeaveDay: boolean;
   isSunday: boolean;
@@ -24,6 +26,7 @@ interface RecordFormProps {
   onAddMedicalReport: () => Promise<void>;
   onAddAnnualLeave: () => Promise<void>;
   onAddPersonalLeave: (startTime: string, endTime: string) => Promise<void>;
+  onAddHourlyMedicalLeave: (startTime: string, endTime: string) => Promise<void>;
 }
 
 function currentTimeValue(): string {
@@ -65,9 +68,11 @@ export default function RecordForm({
   canAddMedicalReport,
   canAddAnnualLeave,
   canAddPersonalLeave,
+  canAddHourlyMedicalLeave,
   isMedicalReportDay,
   isAnnualLeaveDay,
   isPersonalLeaveDay,
+  isHourlyMedicalLeaveDay,
   hasRecordsOnSelectedDay,
   isBlockedLeaveDay,
   isSunday,
@@ -75,6 +80,7 @@ export default function RecordForm({
   onAddMedicalReport,
   onAddAnnualLeave,
   onAddPersonalLeave,
+  onAddHourlyMedicalLeave,
 }: RecordFormProps) {
   const [mode, setMode] = useState<FormMode>("record");
   const [timeValue, setTimeValue] = useState(currentTimeValue());
@@ -82,6 +88,8 @@ export default function RecordForm({
   const [submitting, setSubmitting] = useState(false);
   const [leaveStart, setLeaveStart] = useState("09:00");
   const [leaveEnd, setLeaveEnd] = useState("11:00");
+  const [medicalLeaveStart, setMedicalLeaveStart] = useState("09:00");
+  const [medicalLeaveEnd, setMedicalLeaveEnd] = useState("11:00");
   const policyInEffect = selectedDate >= POLICY_CHANGE_DATE;
   const leaveStartMinutes = parseTimeToMinutes(leaveStart);
   const leaveEndMinutes = parseTimeToMinutes(leaveEnd);
@@ -98,6 +106,7 @@ export default function RecordForm({
 
     if (mode === "record" && (!timeValue || !canAddRecord)) return;
     if (mode === "personalLeave" && (!canAddPersonalLeave || !leaveStart || !leaveEnd || leaveEnd <= leaveStart || exceedsHalfDayLimit)) return;
+    if (mode === "hourlyMedicalLeave" && (!canAddHourlyMedicalLeave || !medicalLeaveStart || !medicalLeaveEnd || medicalLeaveEnd <= medicalLeaveStart)) return;
     if (mode === "medicalReport" && !canAddMedicalReport) return;
     if (mode === "annualLeave" && !canAddAnnualLeave) return;
 
@@ -108,6 +117,8 @@ export default function RecordForm({
         await onSubmit(localDatetime, type);
       } else if (mode === "personalLeave") {
         await onAddPersonalLeave(leaveStart, leaveEnd);
+      } else if (mode === "hourlyMedicalLeave") {
+        await onAddHourlyMedicalLeave(medicalLeaveStart, medicalLeaveEnd);
       } else if (mode === "medicalReport") {
         await onAddMedicalReport();
       } else {
@@ -147,6 +158,13 @@ export default function RecordForm({
           onClick={() => setMode("personalLeave")}
         >
           Personal Leave
+        </button>
+        <button
+          type="button"
+          className={mode === "hourlyMedicalLeave" ? "mode-toggle-button mode-toggle-button-active" : "mode-toggle-button"}
+          onClick={() => setMode("hourlyMedicalLeave")}
+        >
+          Hourly Medical Leave
         </button>
         <button
           type="button"
@@ -234,6 +252,42 @@ export default function RecordForm({
         </>
       )}
 
+      {mode === "hourlyMedicalLeave" && (
+        <>
+          {isSunday && isDateValid && (
+            <p className="error">Hourly medical leave cannot be added on Sundays.</p>
+          )}
+          {!isSunday && !canAddHourlyMedicalLeave && isDateValid && (
+            <p className="error">Hourly medical leave cannot be added on a day with annual leave or medical report.</p>
+          )}
+          <div className="grid-two">
+            <label>
+              Start Time
+              <input
+                type="time"
+                value={medicalLeaveStart}
+                onChange={(e) => setMedicalLeaveStart(e.target.value)}
+                required
+                disabled={!isDateValid || !canAddHourlyMedicalLeave}
+              />
+            </label>
+            <label>
+              End Time
+              <input
+                type="time"
+                value={medicalLeaveEnd}
+                onChange={(e) => setMedicalLeaveEnd(e.target.value)}
+                required
+                disabled={!isDateValid || !canAddHourlyMedicalLeave}
+              />
+            </label>
+          </div>
+          {medicalLeaveStart && medicalLeaveEnd && medicalLeaveEnd <= medicalLeaveStart && (
+            <p className="error">End time must be later than start time.</p>
+          )}
+        </>
+      )}
+
       {mode === "medicalReport" && (
         <>
           {isSunday && isDateValid && <p className="error">Medical report cannot be added on Sundays.</p>}
@@ -281,9 +335,11 @@ export default function RecordForm({
             ? !canAddRecord || !timeValue
             : mode === "personalLeave"
               ? !canAddPersonalLeave || !leaveStart || !leaveEnd || leaveEnd <= leaveStart || exceedsHalfDayLimit
-              : mode === "medicalReport"
-                ? !canAddMedicalReport
-                : !canAddAnnualLeave)
+              : mode === "hourlyMedicalLeave"
+                ? !canAddHourlyMedicalLeave || !medicalLeaveStart || !medicalLeaveEnd || medicalLeaveEnd <= medicalLeaveStart
+                : mode === "medicalReport"
+                  ? !canAddMedicalReport
+                  : !canAddAnnualLeave)
         }
       >
         {submitting ? "Adding..." : "Add Record"}

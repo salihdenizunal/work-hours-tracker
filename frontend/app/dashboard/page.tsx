@@ -12,18 +12,22 @@ import {
   addRecord,
   createMedicalReport,
   createPersonalLeave,
+  createHourlyMedicalLeave,
   deleteRecord,
   deleteAnnualLeave,
   deleteMedicalReport,
   deletePersonalLeave,
+  deleteHourlyMedicalLeave,
   getAnnualLeaves,
   getDailySummary,
   getExitSuggestion,
   getMedicalReports,
   getMonthlySummary,
   getPersonalLeaves,
+  getHourlyMedicalLeaves,
   getRecords,
   updatePersonalLeave,
+  updateHourlyMedicalLeave,
   updateRecord,
 } from "@/lib/api";
 import { clearToken } from "@/lib/auth";
@@ -32,6 +36,7 @@ import type {
   DailySummary as DailySummaryType,
   ExitSuggestion as ExitSuggestionType,
   AnnualLeave,
+  HourlyMedicalLeave,
   MedicalReport,
   MonthlySummary as MonthlySummaryType,
   PersonalLeave,
@@ -120,6 +125,7 @@ export default function DashboardPage() {
   const [medicalReports, setMedicalReports] = useState<MedicalReport[]>([]);
   const [annualLeaves, setAnnualLeaves] = useState<AnnualLeave[]>([]);
   const [personalLeaves, setPersonalLeaves] = useState<PersonalLeave[]>([]);
+  const [hourlyMedicalLeaves, setHourlyMedicalLeaves] = useState<HourlyMedicalLeave[]>([]);
   const [error, setError] = useState("");
   const [editingRecordId, setEditingRecordId] = useState<number | null>(null);
   const [editTime, setEditTime] = useState("");
@@ -134,15 +140,18 @@ export default function DashboardPage() {
   const isMedicalReportDay = medicalReports.some((report) => report.day === date);
   const isAnnualLeaveDay = annualLeaves.some((leave) => leave.day === date);
   const isPersonalLeaveDay = personalLeaves.some((leave) => leave.day === date);
+  const isHourlyMedicalLeaveDay = hourlyMedicalLeaves.some((leave) => leave.day === date);
   const isBlockedLeaveDay = isMedicalReportDay || isAnnualLeaveDay;
   const hasRecordsOnSelectedDay = records.length > 0;
   const canAddRecord = isDateValid && !isBlockedLeaveDay && !isSunday;
-  const canAddMedicalReport = isDateValid && !isSunday && !hasRecordsOnSelectedDay && !isAnnualLeaveDay && !isMedicalReportDay && !isPersonalLeaveDay;
-  const canAddAnnualLeave = isDateValid && !isSunday && !hasRecordsOnSelectedDay && !isMedicalReportDay && !isAnnualLeaveDay && !isPersonalLeaveDay;
-  const canAddPersonalLeave = isDateValid && !isSunday && !isBlockedLeaveDay;
+  const canAddMedicalReport = isDateValid && !isSunday && !hasRecordsOnSelectedDay && !isAnnualLeaveDay && !isMedicalReportDay && !isPersonalLeaveDay && !isHourlyMedicalLeaveDay;
+  const canAddAnnualLeave = isDateValid && !isSunday && !hasRecordsOnSelectedDay && !isMedicalReportDay && !isAnnualLeaveDay && !isPersonalLeaveDay && !isHourlyMedicalLeaveDay;
+  const canAddPersonalLeave = isDateValid && !isSunday && !isBlockedLeaveDay && !isHourlyMedicalLeaveDay;
+  const canAddHourlyMedicalLeave = isDateValid && !isSunday && !isBlockedLeaveDay;
   const selectedDayMedicalReports = medicalReports.filter((report) => report.day === date);
   const selectedDayAnnualLeaves = annualLeaves.filter((leave) => leave.day === date);
   const selectedDayPersonalLeaves = personalLeaves.filter((leave) => leave.day === date);
+  const selectedDayHourlyMedicalLeaves = hourlyMedicalLeaves.filter((leave) => leave.day === date);
 
   function ensureValidDate(): boolean {
     if (!isValidDateKey(date)) {
@@ -162,7 +171,7 @@ export default function DashboardPage() {
     setError("");
     try {
       const clockTime = localClockTimeKey(new Date());
-      const [recordsRes, dailyRes, monthlyRes, suggestionRes, medicalRes, annualRes, personalRes] = await Promise.all([
+      const [recordsRes, dailyRes, monthlyRes, suggestionRes, medicalRes, annualRes, personalRes, hourlyMedicalRes] = await Promise.all([
         getRecords(date),
         getDailySummary(date, clockTime),
         getMonthlySummary(monthKey, date, clockTime),
@@ -170,6 +179,7 @@ export default function DashboardPage() {
         getMedicalReports(monthKey),
         getAnnualLeaves(monthKey),
         getPersonalLeaves(monthKey),
+        getHourlyMedicalLeaves(monthKey),
       ]);
 
       if (loadRequestIdRef.current !== requestId) {
@@ -183,6 +193,7 @@ export default function DashboardPage() {
       setMedicalReports(medicalRes);
       setAnnualLeaves(annualRes);
       setPersonalLeaves(personalRes);
+      setHourlyMedicalLeaves(hourlyMedicalRes);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to load dashboard data";
       if (message.includes("Session expired")) {
@@ -202,6 +213,7 @@ export default function DashboardPage() {
       setMedicalReports([]);
       setAnnualLeaves([]);
       setPersonalLeaves([]);
+      setHourlyMedicalLeaves([]);
       cancelEditRecord();
       cancelEditPersonalLeave();
     }
@@ -346,16 +358,48 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleAddHourlyMedicalLeave(startTime: string, endTime: string): Promise<void> {
+    if (!ensureValidDate()) {
+      return;
+    }
+
+    setError("");
+    try {
+      await createHourlyMedicalLeave(date, startTime, endTime);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to add hourly medical leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
   async function handleDeletePersonalLeave(leaveId: number): Promise<void> {
     setError("");
     try {
       await deletePersonalLeave(leaveId);
-      if (editingPersonalLeaveId === leaveId) {
-        cancelEditPersonalLeave();
-      }
+      cancelEditPersonalLeave();
       void loadData();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to delete personal leave";
+      if (message.includes("Session expired")) {
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  async function handleDeleteHourlyMedicalLeave(leaveId: number): Promise<void> {
+    setError("");
+    try {
+      await deleteHourlyMedicalLeave(leaveId);
+      void loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to delete hourly medical leave";
       if (message.includes("Session expired")) {
         router.replace("/login");
         return;
@@ -497,9 +541,11 @@ export default function DashboardPage() {
         canAddMedicalReport={canAddMedicalReport}
         canAddAnnualLeave={canAddAnnualLeave}
         canAddPersonalLeave={canAddPersonalLeave}
+        canAddHourlyMedicalLeave={canAddHourlyMedicalLeave}
         isMedicalReportDay={isMedicalReportDay}
         isAnnualLeaveDay={isAnnualLeaveDay}
         isPersonalLeaveDay={isPersonalLeaveDay}
+        isHourlyMedicalLeaveDay={isHourlyMedicalLeaveDay}
         hasRecordsOnSelectedDay={hasRecordsOnSelectedDay}
         isBlockedLeaveDay={isBlockedLeaveDay}
         isSunday={isSunday}
@@ -507,6 +553,7 @@ export default function DashboardPage() {
         onAddMedicalReport={handleAddMedicalReport}
         onAddAnnualLeave={handleAddAnnualLeave}
         onAddPersonalLeave={handleAddPersonalLeave}
+        onAddHourlyMedicalLeave={handleAddHourlyMedicalLeave}
       />
 
       <section className="card">
@@ -654,6 +701,25 @@ export default function DashboardPage() {
                   </div>
                 </div>
               )}
+            </li>
+          ))}
+          {selectedDayHourlyMedicalLeaves.map((leave) => (
+            <li key={`hourly-medical-${leave.id}`}>
+              <div className="record-item-row">
+                <p>
+                  <strong>HOURLY MEDICAL LEAVE</strong> - {formatDate(leave.day)} {formatTimeRange(leave.start_time, leave.end_time)}
+                </p>
+                <div className="record-actions">
+                  <button
+                    className="icon-action-button icon-action-button-danger"
+                    onClick={() => void handleDeleteHourlyMedicalLeave(leave.id)}
+                    aria-label="Delete hourly medical leave"
+                    title="Delete hourly medical leave"
+                  >
+                    <span aria-hidden="true">✕</span>
+                  </button>
+                </div>
+              </div>
             </li>
           ))}
         </ul>

@@ -22,7 +22,8 @@ def _pair_intervals(records: list[Record], day: date) -> list[tuple[datetime, da
 
     for record in ordered:
         if record.type.value == "entry":
-            stack = record.datetime
+            if stack is None:
+                stack = record.datetime
         elif record.type.value == "exit" and stack is not None:
             if record.datetime > stack:
                 intervals.append((stack, record.datetime))
@@ -36,7 +37,8 @@ def _open_entry(records: list[Record], day: date) -> datetime | None:
     stack: datetime | None = None
     for record in ordered:
         if record.type.value == "entry":
-            stack = record.datetime
+            if stack is None:
+                stack = record.datetime
         elif record.type.value == "exit" and stack is not None:
             stack = None
     return stack
@@ -64,6 +66,7 @@ def worked_seconds_for_day(
     day: date,
     open_until: datetime | None = None,
     leave_intervals: list[tuple[datetime, datetime]] | None = None,
+    medical_leave_intervals: list[tuple[datetime, datetime]] | None = None,
 ) -> float:
     if is_sunday(day):
         return 0.0
@@ -71,6 +74,8 @@ def worked_seconds_for_day(
     intervals = _pair_intervals(records, day)
     if leave_intervals:
         intervals.extend(leave_intervals)
+    if medical_leave_intervals:
+        intervals.extend(medical_leave_intervals)
 
     open_entry = _open_entry(records, day)
     if open_entry and open_until and open_until.date() == day and open_until > open_entry:
@@ -97,6 +102,7 @@ def daily_summary(
     exempt_days: set[date] | None = None,
     open_until: datetime | None = None,
     leave_intervals: list[tuple[datetime, datetime]] | None = None,
+    medical_leave_intervals: list[tuple[datetime, datetime]] | None = None,
 ) -> dict[str, float]:
     exempt_days = exempt_days or set()
     if day in exempt_days:
@@ -106,7 +112,7 @@ def daily_summary(
             "balance_hours": 0.0,
         }
 
-    worked_hours = worked_seconds_for_day(records, day, open_until=open_until, leave_intervals=leave_intervals) / 3600
+    worked_hours = worked_seconds_for_day(records, day, open_until=open_until, leave_intervals=leave_intervals, medical_leave_intervals=medical_leave_intervals) / 3600
     expected_hours = expected_hours_for_day(day)
     return {
         "worked_hours": round(worked_hours, 2),
@@ -122,6 +128,7 @@ def monthly_summary(
     through_day: date | None = None,
     open_until: datetime | None = None,
     leave_intervals_by_day: dict[date, list[tuple[datetime, datetime]]] | None = None,
+    medical_leave_intervals_by_day: dict[date, list[tuple[datetime, datetime]]] | None = None,
 ) -> dict[str, float | int]:
     exempt_days = exempt_days or set()
     year, month_num = map(int, month.split("-"))
@@ -132,6 +139,7 @@ def monthly_summary(
 
     last_day = through_day.day if through_day else days_in_month
     leave_intervals_by_day = leave_intervals_by_day or {}
+    medical_leave_intervals_by_day = medical_leave_intervals_by_day or {}
 
     total_worked_hours = 0.0
     expected_hours = 0.0
@@ -146,8 +154,9 @@ def monthly_summary(
         expected_hours += expected_hours_for_day(current_day)
         day_open_until = open_until if open_until and open_until.date() == current_day else None
         day_leave_intervals = leave_intervals_by_day.get(current_day, [])
+        day_medical_leave_intervals = medical_leave_intervals_by_day.get(current_day, [])
         total_worked_hours += (
-            worked_seconds_for_day(records, current_day, open_until=day_open_until, leave_intervals=day_leave_intervals) / 3600
+            worked_seconds_for_day(records, current_day, open_until=day_open_until, leave_intervals=day_leave_intervals, medical_leave_intervals=day_medical_leave_intervals) / 3600
         )
 
     balance_hours = total_worked_hours - expected_hours
@@ -170,6 +179,7 @@ def suggest_exit(
     exempt_days: set[date] | None = None,
     now: datetime | None = None,
     leave_intervals_by_day: dict[date, list[tuple[datetime, datetime]]] | None = None,
+    medical_leave_intervals_by_day: dict[date, list[tuple[datetime, datetime]]] | None = None,
 ) -> dict[str, datetime | None]:
     exempt_days = exempt_days or set()
     if day in exempt_days:
@@ -181,11 +191,13 @@ def suggest_exit(
     now = now or datetime.now()
     simulated_now_on_day = datetime.combine(day, now.time())
     leave_intervals_by_day = leave_intervals_by_day or {}
+    medical_leave_intervals_by_day = medical_leave_intervals_by_day or {}
     worked_seconds = worked_seconds_for_day(
         records,
         day,
         open_until=simulated_now_on_day,
         leave_intervals=leave_intervals_by_day.get(day, []),
+        medical_leave_intervals=medical_leave_intervals_by_day.get(day, []),
     )
     expected_day_seconds = expected_hours_for_day(day) * 3600
 
@@ -197,6 +209,7 @@ def suggest_exit(
         through_day=day,
         open_until=simulated_now_on_day,
         leave_intervals_by_day=leave_intervals_by_day,
+        medical_leave_intervals_by_day=medical_leave_intervals_by_day,
     )
     deficit_seconds = (monthly["expected_hours"] - monthly["total_worked_hours"]) * 3600
 

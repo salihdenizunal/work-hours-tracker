@@ -35,6 +35,11 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    hourly_medical_leaves: Mapped[list["HourlyMedicalLeave"]] = relationship(
+        "HourlyMedicalLeave",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
 
 
 class Record(Base):
@@ -86,3 +91,19 @@ class PersonalLeave(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False, default=datetime.utcnow)
 
     user: Mapped[User] = relationship("User", back_populates="personal_leaves")
+
+
+class HourlyMedicalLeave(Base):
+    __tablename__ = "hourly_medical_leaves"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", "start_time", "end_time", name="uq_hourly_medical_leaves_user_day_time"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    start_time: Mapped[time] = mapped_column(Time(timezone=False), nullable=False)
+    end_time: Mapped[time] = mapped_column(Time(timezone=False), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False, default=datetime.utcnow)
+
+    user: Mapped[User] = relationship("User", back_populates="hourly_medical_leaves")

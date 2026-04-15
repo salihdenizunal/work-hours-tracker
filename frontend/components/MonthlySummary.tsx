@@ -18,6 +18,7 @@ export default function MonthlySummary({ summary }: MonthlySummaryProps) {
           <p>Total worked: {formatHoursMinutes(summary.total_worked_hours)}</p>
           <p>Expected: {formatHoursMinutes(summary.expected_hours)}</p>
           <p>Balance: {formatHoursMinutes(summary.balance_hours)}</p>
+          <p>Remaining personal leave: {formatHoursMinutes(summary.personal_leave_remaining_hours)}</p>
         </div>
       )}
     </section>

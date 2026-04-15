@@ -3,6 +3,7 @@ import type {
   AnnualLeave,
   DailySummary,
   ExitSuggestion,
+  HourlyMedicalLeave,
   MedicalReport,
   MonthlySummary,
   PersonalLeave,
@@ -188,4 +189,28 @@ export async function updatePersonalLeave(leaveId: number, startTime: string, en
 
 export async function getPersonalLeaves(month: string): Promise<PersonalLeave[]> {
   return request<PersonalLeave[]>(`/personal-leaves?month=${month}`);
+}
+
+export async function createHourlyMedicalLeave(day: string, startTime: string, endTime: string): Promise<HourlyMedicalLeave> {
+  return request<HourlyMedicalLeave>("/hourly-medical-leaves", {
+    method: "POST",
+    body: JSON.stringify({ day, start_time: startTime, end_time: endTime }),
+  });
+}
+
+export async function deleteHourlyMedicalLeave(leaveId: number): Promise<void> {
+  await request<unknown>(`/hourly-medical-leaves/${leaveId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function updateHourlyMedicalLeave(leaveId: number, startTime: string, endTime: string): Promise<HourlyMedicalLeave> {
+  return request<HourlyMedicalLeave>(`/hourly-medical-leaves/${leaveId}`, {
+    method: "PUT",
+    body: JSON.stringify({ start_time: startTime, end_time: endTime }),
+  });
+}
+
+export async function getHourlyMedicalLeaves(month: string): Promise<HourlyMedicalLeave[]> {
+  return request<HourlyMedicalLeave[]>(`/hourly-medical-leaves?month=${month}`);
 }

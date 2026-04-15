@@ -19,6 +19,7 @@ export interface MonthlySummary {
   total_worked_hours: number;
   expected_hours: number;
   balance_hours: number;
+  personal_leave_remaining_hours: number;
 }
 
 export interface ExitSuggestion {
@@ -45,6 +46,14 @@ export interface AnnualLeave {
 }
 
 export interface PersonalLeave {
+  id: number;
+  day: string;
+  start_time: string;
+  end_time: string;
+  created_at: string;
+}
+
+export interface HourlyMedicalLeave {
   id: number;
   day: string;
   start_time: string;

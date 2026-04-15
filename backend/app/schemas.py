@@ -50,6 +50,7 @@ class MonthlySummaryOut(BaseModel):
     total_worked_hours: float
     expected_hours: float
     balance_hours: float
+    personal_leave_remaining_hours: float
 
 
 class ExitSuggestionOut(BaseModel):
@@ -106,6 +107,39 @@ class PersonalLeaveUpdate(BaseModel):
 
 
 class PersonalLeaveOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    day: date
+    start_time: time
+    end_time: time
+    created_at: datetime
+
+
+class HourlyMedicalLeaveCreate(BaseModel):
+    day: date
+    start_time: time
+    end_time: time
+
+    @model_validator(mode="after")
+    def validate_time_range(self) -> "HourlyMedicalLeaveCreate":
+        if self.end_time <= self.start_time:
+            raise ValueError("end_time must be after start_time")
+        return self
+
+
+class HourlyMedicalLeaveUpdate(BaseModel):
+    start_time: time
+    end_time: time
+
+    @model_validator(mode="after")
+    def validate_time_range(self) -> "HourlyMedicalLeaveUpdate":
+        if self.end_time <= self.start_time:
+            raise ValueError("end_time must be after start_time")
+        return self
+
+
+class HourlyMedicalLeaveOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int

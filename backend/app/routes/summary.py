@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import AnnualLeave
-from ..models import MedicalReport, PersonalLeave, Record, User
+from ..models import HourlyMedicalLeave, MedicalReport, PersonalLeave, Record, User
 from ..schemas import DailySummaryOut, ExitSuggestionOut, MonthlySummaryOut
 from ..services.calculator import daily_summary, monthly_summary, suggest_exit
 
@@ -114,6 +114,50 @@ def _personal_leave_intervals_for_month(
     return intervals_by_day
 
 
+def _hourly_medical_leave_intervals_for_month(
+    db: Session,
+    user_id: int,
+    month: str,
+) -> dict[date, list[tuple[datetime, datetime]]]:
+    year, month_number = map(int, month.split("-"))
+    start = date(year, month_number, 1)
+    if month_number == 12:
+        end = date(year + 1, 1, 1)
+    else:
+        end = date(year, month_number + 1, 1)
+
+    leaves = (
+        db.query(HourlyMedicalLeave)
+        .filter(HourlyMedicalLeave.user_id == user_id, HourlyMedicalLeave.day >= start, HourlyMedicalLeave.day < end)
+        .all()
+    )
+
+    intervals_by_day: dict[date, list[tuple[datetime, datetime]]] = {}
+    for leave in leaves:
+        interval = (
+            datetime.combine(leave.day, leave.start_time),
+            datetime.combine(leave.day, leave.end_time),
+        )
+        intervals_by_day.setdefault(leave.day, []).append(interval)
+
+    return intervals_by_day
+
+
+def _personal_leave_hours_for_year(db: Session, user_id: int, year: int) -> float:
+    start = date(year, 1, 1)
+    end = date(year + 1, 1, 1)
+    leaves = (
+        db.query(PersonalLeave)
+        .filter(PersonalLeave.user_id == user_id, PersonalLeave.day >= start, PersonalLeave.day < end)
+        .all()
+    )
+
+    total_hours = 0.0
+    for leave in leaves:
+        total_hours += (datetime.combine(leave.day, leave.end_time) - datetime.combine(leave.day, leave.start_time)).total_seconds() / 3600
+    return total_hours
+
+
 @router.get("/summary/daily", response_model=DailySummaryOut)
 def get_daily_summary(
     date: date = Query(...),
@@ -124,6 +168,7 @@ def get_daily_summary(
     records = _records_for_day(db, current_user.id, date)
     medical_days = _exempt_days_for_month(db, current_user.id, date.strftime("%Y-%m"))
     personal_leave_intervals = _personal_leave_intervals_for_month(db, current_user.id, date.strftime("%Y-%m"))
+    hourly_medical_leave_intervals = _hourly_medical_leave_intervals_for_month(db, current_user.id, date.strftime("%Y-%m"))
     open_until = datetime.combine(date, _parse_clock_time(clock_time))
     summary = daily_summary(
         records,
@@ -131,6 +176,7 @@ def get_daily_summary(
         exempt_days=medical_days,
         open_until=open_until,
         leave_intervals=personal_leave_intervals.get(date, []),
+        medical_leave_intervals=hourly_medical_leave_intervals.get(date, []),
     )
     return DailySummaryOut(date=date, **summary)
 
@@ -152,6 +198,7 @@ def get_monthly_summary(
     records = _records_for_month(db, current_user.id, month)
     medical_days = _exempt_days_for_month(db, current_user.id, month)
     personal_leave_intervals = _personal_leave_intervals_for_month(db, current_user.id, month)
+    hourly_medical_leave_intervals = _hourly_medical_leave_intervals_for_month(db, current_user.id, month)
     open_until = datetime.combine(through_date, _parse_clock_time(clock_time)) if through_date else None
     summary = monthly_summary(
         records,
@@ -160,8 +207,12 @@ def get_monthly_summary(
         through_day=through_date,
         open_until=open_until,
         leave_intervals_by_day=personal_leave_intervals,
+        medical_leave_intervals_by_day=hourly_medical_leave_intervals,
     )
-    return MonthlySummaryOut(month=month, **summary)
+    year = int(month.split("-")[0])
+    used_personal_leave_hours = _personal_leave_hours_for_year(db, current_user.id, year)
+    remaining_personal_leave_hours = max(27.0 - used_personal_leave_hours, 0.0)
+    return MonthlySummaryOut(month=month, personal_leave_remaining_hours=round(remaining_personal_leave_hours, 2), **summary)
 
 
 @router.get("/suggest-exit", response_model=ExitSuggestionOut)
@@ -175,6 +226,7 @@ def get_exit_suggestion(
     records = _records_for_month(db, current_user.id, month)
     medical_days = _exempt_days_for_month(db, current_user.id, month)
     personal_leave_intervals = _personal_leave_intervals_for_month(db, current_user.id, month)
+    hourly_medical_leave_intervals = _hourly_medical_leave_intervals_for_month(db, current_user.id, month)
     now_for_selected_day = datetime.combine(date, _parse_clock_time(clock_time))
     suggestion = suggest_exit(
         records,
@@ -182,5 +234,6 @@ def get_exit_suggestion(
         exempt_days=medical_days,
         now=now_for_selected_day,
         leave_intervals_by_day=personal_leave_intervals,
+        medical_leave_intervals_by_day=hourly_medical_leave_intervals,
     )
     return ExitSuggestionOut(date=date, **suggestion)
