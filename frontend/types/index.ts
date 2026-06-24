@@ -60,3 +60,14 @@ export interface HourlyMedicalLeave {
   end_time: string;
   created_at: string;
 }
+
+export interface DashboardData {
+  records: RecordItem[];
+  daily_summary: DailySummary;
+  monthly_summary: MonthlySummary;
+  suggestion: ExitSuggestion;
+  medical_reports: MedicalReport[];
+  annual_leaves: AnnualLeave[];
+  personal_leaves: PersonalLeave[];
+  hourly_medical_leaves: HourlyMedicalLeave[];
+}

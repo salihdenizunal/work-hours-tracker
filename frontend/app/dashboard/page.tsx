@@ -18,19 +18,12 @@ import {
   deleteMedicalReport,
   deletePersonalLeave,
   deleteHourlyMedicalLeave,
-  getAnnualLeaves,
-  getDailySummary,
-  getExitSuggestion,
-  getMedicalReports,
-  getMonthlySummary,
-  getPersonalLeaves,
-  getHourlyMedicalLeaves,
-  getRecords,
+  getDashboard,
   updatePersonalLeave,
   updateHourlyMedicalLeave,
   updateRecord,
 } from "@/lib/api";
-import { clearToken } from "@/lib/auth";
+import { clearToken, getToken } from "@/lib/auth";
 import { formatDate, formatDateTime, formatTimeRange } from "@/lib/dateFormatter";
 import type {
   DailySummary as DailySummaryType,
@@ -48,7 +41,10 @@ const POLICY_CHANGE_DATE = "2026-04-13";
 const MAX_PERSONAL_LEAVE_MINUTES_PER_REQUEST = 4 * 60;
 
 function toDateKey(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function localClockTimeKey(d: Date): string {
@@ -117,6 +113,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const today = useMemo(() => new Date(), []);
   const loadRequestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [date, setDate] = useState<string>(toDateKey(today));
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [dailySummary, setDailySummary] = useState<DailySummaryType | null>(null);
@@ -161,40 +158,50 @@ export default function DashboardPage() {
     return true;
   }
 
-  const loadData = useCallback(async () => {
-    if (!isDateValid) {
+  function clearDashboardData(): void {
+    setRecords([]);
+    setDailySummary(null);
+    setMonthlySummary(null);
+    setSuggestion(null);
+    setMedicalReports([]);
+    setAnnualLeaves([]);
+    setPersonalLeaves([]);
+    setHourlyMedicalLeaves([]);
+  }
+
+  const loadData = useCallback(async (selectedDate: string) => {
+    if (!isValidDateKey(selectedDate)) {
       setError("Please enter a valid date in YYYY-MM-DD format.");
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
     const requestId = ++loadRequestIdRef.current;
     setError("");
+    clearDashboardData();
     try {
       const clockTime = localClockTimeKey(new Date());
-      const [recordsRes, dailyRes, monthlyRes, suggestionRes, medicalRes, annualRes, personalRes, hourlyMedicalRes] = await Promise.all([
-        getRecords(date),
-        getDailySummary(date, clockTime),
-        getMonthlySummary(monthKey, date, clockTime),
-        getExitSuggestion(date, clockTime),
-        getMedicalReports(monthKey),
-        getAnnualLeaves(monthKey),
-        getPersonalLeaves(monthKey),
-        getHourlyMedicalLeaves(monthKey),
-      ]);
+      const dashboard = await getDashboard(selectedDate, clockTime, abortController.signal);
 
-      if (loadRequestIdRef.current !== requestId) {
+      if (loadRequestIdRef.current !== requestId || abortController.signal.aborted) {
         return;
       }
 
-      setRecords(recordsRes);
-      setDailySummary(dailyRes);
-      setMonthlySummary(monthlyRes);
-      setSuggestion(suggestionRes);
-      setMedicalReports(medicalRes);
-      setAnnualLeaves(annualRes);
-      setPersonalLeaves(personalRes);
-      setHourlyMedicalLeaves(hourlyMedicalRes);
+      setRecords(dashboard.records);
+      setDailySummary(dashboard.daily_summary);
+      setMonthlySummary(dashboard.monthly_summary);
+      setSuggestion(dashboard.suggestion);
+      setMedicalReports(dashboard.medical_reports);
+      setAnnualLeaves(dashboard.annual_leaves);
+      setPersonalLeaves(dashboard.personal_leaves);
+      setHourlyMedicalLeaves(dashboard.hourly_medical_leaves);
     } catch (err) {
+      if (abortController.signal.aborted || loadRequestIdRef.current !== requestId || !getToken()) {
+        return;
+      }
       const message = err instanceof Error ? err.message : "Failed to load dashboard data";
       if (message.includes("Session expired")) {
         router.replace("/login");
@@ -202,7 +209,7 @@ export default function DashboardPage() {
       }
       setError(message);
     }
-  }, [date, isDateValid, monthKey, router]);
+  }, [router]);
 
   useEffect(() => {
     if (!isDateValid) {
@@ -222,8 +229,14 @@ export default function DashboardPage() {
   useEffect(() => {
     cancelEditRecord();
     cancelEditPersonalLeave();
-    void loadData();
+    void loadData(date);
   }, [date, loadData]);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   async function handleAddRecord(datetime: string, type: RecordType): Promise<void> {
     if (!ensureValidDate()) {
@@ -237,7 +250,7 @@ export default function DashboardPage() {
         const next = [...filtered, createdRecord];
         return next.sort((left, right) => new Date(left.datetime).getTime() - new Date(right.datetime).getTime());
       });
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to save record";
       if (message.includes("Session expired")) {
@@ -256,7 +269,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await createMedicalReport(date);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to add medical report";
       if (message.includes("Session expired")) {
@@ -275,7 +288,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await deleteMedicalReport(date);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to remove medical report";
       if (message.includes("Session expired")) {
@@ -288,10 +301,13 @@ export default function DashboardPage() {
 
   async function handleDeleteMedicalReport(day: string): Promise<void> {
     await deleteMedicalReport(day);
-    void loadData();
+    void loadData(date);
   }
 
   function handleLogout(): void {
+    abortControllerRef.current?.abort();
+    loadRequestIdRef.current += 1;
+    setError("");
     clearToken();
     router.push("/login");
   }
@@ -304,7 +320,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await createAnnualLeave(date);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to add annual leave";
       if (message.includes("Session expired")) {
@@ -323,7 +339,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await deleteAnnualLeave(date);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to remove annual leave";
       if (message.includes("Session expired")) {
@@ -336,7 +352,7 @@ export default function DashboardPage() {
 
   async function handleDeleteAnnualLeave(day: string): Promise<void> {
     await deleteAnnualLeave(day);
-    void loadData();
+    void loadData(date);
   }
 
   async function handleAddPersonalLeave(startTime: string, endTime: string): Promise<void> {
@@ -347,7 +363,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await createPersonalLeave(date, startTime, endTime);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to add personal leave";
       if (message.includes("Session expired")) {
@@ -366,7 +382,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await createHourlyMedicalLeave(date, startTime, endTime);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to add hourly medical leave";
       if (message.includes("Session expired")) {
@@ -382,7 +398,7 @@ export default function DashboardPage() {
     try {
       await deletePersonalLeave(leaveId);
       cancelEditPersonalLeave();
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to delete personal leave";
       if (message.includes("Session expired")) {
@@ -397,7 +413,7 @@ export default function DashboardPage() {
     setError("");
     try {
       await deleteHourlyMedicalLeave(leaveId);
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to delete hourly medical leave";
       if (message.includes("Session expired")) {
@@ -409,9 +425,9 @@ export default function DashboardPage() {
   }
 
   function startEditRecord(record: RecordItem): void {
-    const dt = new Date(record.datetime);
-    const hh = String(dt.getHours()).padStart(2, "0");
-    const mm = String(dt.getMinutes()).padStart(2, "0");
+    const match = record.datetime.match(/T(\d{2}):(\d{2})/);
+    const hh = match?.[1] ?? "00";
+    const mm = match?.[2] ?? "00";
     setEditingRecordId(record.id);
     setEditTime(`${hh}:${mm}`);
     setEditType(record.type);
@@ -455,7 +471,7 @@ export default function DashboardPage() {
     try {
       await updatePersonalLeave(leaveId, editPersonalLeaveStart, editPersonalLeaveEnd);
       cancelEditPersonalLeave();
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to update personal leave";
       if (message.includes("Session expired")) {
@@ -480,7 +496,7 @@ export default function DashboardPage() {
       const localDatetime = `${date}T${editTime}:00`;
       await updateRecord(recordId, localDatetime, editType);
       cancelEditRecord();
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to update record";
       if (message.includes("Session expired")) {
@@ -502,7 +518,7 @@ export default function DashboardPage() {
       if (editingRecordId === recordId) {
         cancelEditRecord();
       }
-      void loadData();
+      void loadData(date);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to delete record";
       if (message.includes("Session expired")) {

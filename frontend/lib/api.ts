@@ -2,6 +2,7 @@ import { clearToken, getToken } from "@/lib/auth";
 import type {
   AnnualLeave,
   DailySummary,
+  DashboardData,
   ExitSuggestion,
   HourlyMedicalLeave,
   MedicalReport,
@@ -131,6 +132,11 @@ export async function getMonthlySummary(month: string, throughDate?: string, clo
 export async function getExitSuggestion(date: string, clockTime?: string): Promise<ExitSuggestion> {
   const clockTimeQuery = clockTime ? `&clock_time=${clockTime}` : "";
   return request<ExitSuggestion>(`/suggest-exit?date=${date}${clockTimeQuery}`);
+}
+
+export async function getDashboard(date: string, clockTime?: string, signal?: AbortSignal): Promise<DashboardData> {
+  const clockTimeQuery = clockTime ? `&clock_time=${clockTime}` : "";
+  return request<DashboardData>(`/dashboard?date=${date}${clockTimeQuery}`, { signal });
 }
 
 export async function createMedicalReport(day: string): Promise<MedicalReport> {

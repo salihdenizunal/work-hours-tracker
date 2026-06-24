@@ -89,14 +89,22 @@ def paid_end_from_start(start: datetime, needed_seconds: float, deduct_lunch: bo
         return clamp_datetime(start)
 
     start = clamp_datetime(start)
+    day_end = datetime.combine(start.date(), DAY_END)
+    if start >= day_end:
+        return day_end
+
     end = start + timedelta(seconds=needed_seconds)
 
     if deduct_lunch:
         while True:
+            end = min(end, day_end)
             effective = effective_interval_seconds(start, end, deduct_lunch=True)
             missing = needed_seconds - effective
-            if missing <= 0:
+            if missing <= 1e-3 or end >= day_end:
                 break
-            end += timedelta(seconds=missing)
+            next_end = end + timedelta(seconds=missing)
+            if next_end <= end:
+                break
+            end = next_end
 
-    return clamp_datetime(end)
+    return clamp_datetime(min(end, day_end))

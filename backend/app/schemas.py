@@ -147,3 +147,14 @@ class HourlyMedicalLeaveOut(BaseModel):
     start_time: time
     end_time: time
     created_at: datetime
+
+
+class DashboardOut(BaseModel):
+    records: list[RecordOut]
+    daily_summary: DailySummaryOut
+    monthly_summary: MonthlySummaryOut
+    suggestion: ExitSuggestionOut
+    medical_reports: list[MedicalReportOut]
+    annual_leaves: list[AnnualLeaveOut]
+    personal_leaves: list[PersonalLeaveOut]
+    hourly_medical_leaves: list[HourlyMedicalLeaveOut]
